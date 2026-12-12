@@ -1528,9 +1528,102 @@ function cmpChangeCell_(cur, prev, higherIsBetter){
   return "<td style='text-align:right' class='" + cls + "'>" + arrow + " " + diffText + pctText + "</td>";
 }
 
+// event delegation สำหรับคลิกแถวในหน้าเปรียบเทียบ
+document.getElementById("compareTableBody").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-detail]");
+  if(!tr) return;
+  const detail = tr.dataset.detail;
+  const y = parseInt(tr.dataset.y, 10), m = parseInt(tr.dataset.m, 10);
+  const prevY = parseInt(tr.dataset.prevy, 10), prevM = parseInt(tr.dataset.prevm, 10);
+  openCompareDrillDown_(detail, y, m, prevY, prevM);
+});
+
+function openCompareDrillDown_(detail, y, m, prevY, prevM){
+  const bizFilter = (r) => cmp_activeBiz === "all" || r.product === cmp_activeBiz;
+  const detailOf = (r) => r.productDetail && r.productDetail !== "-" ? r.productDetail : "(ไม่ระบุ)";
+
+  const curRows  = allRows.filter(r => r.date && r.date.getFullYear() === y     && r.date.getMonth() === m     && bizFilter(r) && detailOf(r) === detail);
+  const prevRows = allRows.filter(r => r.date && r.date.getFullYear() === prevY && r.date.getMonth() === prevM && bizFilter(r) && detailOf(r) === detail);
+
+  const monthLabel     = THAI_MONTHS[m]     + " " + (y     + 543);
+  const prevMonthLabel = THAI_MONTHS[prevM] + " " + (prevY + 543);
+
+  const curStats  = calcStats(curRows);
+  const prevStats = calcStats(prevRows);
+
+  // สร้าง KPI mini-cards
+  const kpi = (label, cur, prev, higherIsBetter) => {
+    const diff = cur - prev;
+    const arrow = diff > 0 ? "▲" : (diff < 0 ? "▼" : "—");
+    const cls = diff === 0 ? "cmp-flat" : ((higherIsBetter ? diff >= 0 : diff <= 0) ? "cmp-up" : "cmp-down");
+    return "<div style='background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:12px;'>" +
+      "<div style='font-size:11px;color:#8a8878;margin-bottom:4px;'>" + label + "</div>" +
+      "<div style='font-size:16px;font-weight:700;'>" + thb(cur) + "</div>" +
+      "<div style='font-size:11px;margin-top:3px;'>เดือนก่อน " + thb(prev) + "</div>" +
+      "<div style='font-size:12px;margin-top:2px;' class='" + cls + "'>" + arrow + " " + (diff > 0 ? "+" : "") + thb(diff) + "</div></div>";
+  };
+
+  let html = "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;'>";
+  html += kpi("รายรับ", curStats.income, prevStats.income, true);
+  html += kpi("รายจ่าย", curStats.expense, prevStats.expense, false);
+  html += kpi("กำไรสุทธิ", curStats.net, prevStats.net, true);
+  html += "</div>";
+
+  // รายจ่ายแยก Category
+  const expByCat = (rows) => {
+    const map = {};
+    rows.filter(r => r.type === "รายจ่าย").forEach(r => {
+      const cat = r.category || "(ไม่ระบุ)";
+      map[cat] = (map[cat] || 0) + r.amount;
+    });
+    return map;
+  };
+  const curExpCat  = expByCat(curRows);
+  const prevExpCat = expByCat(prevRows);
+  const allCats = [...new Set([...Object.keys(curExpCat), ...Object.keys(prevExpCat)])].sort((a,b) => (curExpCat[b]||0) - (curExpCat[a]||0));
+
+  html += "<div style='font-weight:700;font-size:13px;margin-bottom:8px;color:var(--red);border-bottom:2px solid var(--red);padding-bottom:6px;'>📦 รายจ่ายแยกตามหมวดหมู่</div>";
+  if(allCats.length > 0){
+    html += "<div style='overflow-x:auto;margin-bottom:20px;'><table style='width:100%;font-size:12px;'>";
+    html += "<thead><tr><th style='padding:6px;text-align:left;'>หมวดหมู่</th><th style='text-align:right;padding:6px;'>" + prevMonthLabel + "</th><th style='text-align:right;padding:6px;'>" + monthLabel + "</th><th style='text-align:right;padding:6px;'>เปลี่ยนแปลง</th></tr></thead><tbody>";
+    allCats.forEach(cat => {
+      const c = curExpCat[cat] || 0, p = prevExpCat[cat] || 0;
+      const diff = c - p;
+      const arrow = diff > 0 ? "▲" : (diff < 0 ? "▼" : "—");
+      const cls = diff === 0 ? "cmp-flat" : (diff <= 0 ? "cmp-up" : "cmp-down");
+      const pct = p !== 0 ? " (" + (diff/p*100).toFixed(1) + "%)" : (c !== 0 ? " (ใหม่)" : "");
+      html += "<tr style='border-bottom:1px solid var(--rule);'><td style='padding:6px;font-weight:600;'>" + esc(cat) + "</td><td style='padding:6px;text-align:right;'>" + thb(p) + "</td><td style='padding:6px;text-align:right;'>" + thb(c) + "</td><td style='padding:6px;text-align:right;' class='" + cls + "'>" + arrow + " " + (diff > 0 ? "+" : "") + thb(diff) + pct + "</td></tr>";
+    });
+    html += "</tbody></table></div>";
+  } else {
+    html += "<div style='color:#8a8878;font-size:12px;margin-bottom:16px;'>ไม่มีรายจ่าย</div>";
+  }
+
+  // รายการรายจ่ายเดือนนี้
+  const curExpRows  = curRows.filter(r => r.type === "รายจ่าย").sort((a,b) => b.amount - a.amount);
+  const prevExpRows = prevRows.filter(r => r.type === "รายจ่าย").sort((a,b) => b.amount - a.amount);
+
+  const expTable = (rows, label, color) => {
+    let t = "<div style='font-weight:700;font-size:13px;margin-bottom:8px;color:" + color + ";border-bottom:1px solid var(--rule);padding-bottom:6px;'>" + label + " (" + rows.length + " รายการ)</div>";
+    if(rows.length === 0){ return t + "<div style='color:#8a8878;font-size:12px;margin-bottom:16px;'>ไม่มีรายจ่าย</div>"; }
+    t += "<div style='overflow-x:auto;margin-bottom:20px;'><table style='width:100%;font-size:12px;'>";
+    t += "<thead><tr><th style='padding:5px;text-align:left;'>วันที่</th><th style='padding:5px;text-align:left;'>หมวดหมู่</th><th style='padding:5px;text-align:left;'>รายละเอียด</th><th style='padding:5px;text-align:right;'>จำนวนเงิน</th></tr></thead><tbody>";
+    rows.forEach(r => {
+      t += "<tr style='border-bottom:1px solid var(--rule);'><td style='padding:5px;'>" + esc(r.dateRaw) + "</td><td style='padding:5px;'>" + esc(r.category) + "</td><td style='padding:5px;color:#6b6a63;'>" + esc(r.desc || "-") + "</td><td style='padding:5px;text-align:right;font-weight:600;color:" + color + ";'>" + thb(r.amount) + "</td></tr>";
+    });
+    t += "</tbody></table></div>";
+    return t;
+  };
+  html += expTable(curExpRows,  "รายการรายจ่าย " + monthLabel, "var(--red)");
+  html += expTable(prevExpRows, "รายการรายจ่าย " + prevMonthLabel + " (อ้างอิง)", "#8a8878");
+
+  document.getElementById("modalTitle").textContent = detail + " · " + prevMonthLabel + " vs " + monthLabel;
+  document.getElementById("modalBody").innerHTML = html;
+  document.getElementById("modalOverlay").classList.add("open");
+}
+
 function renderComparePage_(){
   const val = document.getElementById("compareMonthInput").value;
-  if(!val) return;
   const [yStr, mStr] = val.split("-");
   const y = parseInt(yStr, 10), m = parseInt(mStr, 10) - 1;
 
@@ -1599,8 +1692,8 @@ function renderComparePage_(){
   } else {
     emptyNote.style.display = "none";
     tbody.innerHTML = entries.map(e =>
-      "<tr>" +
-      "<td>" + esc(e.detail) + "</td>" +
+      "<tr style='cursor:pointer' data-detail='" + esc(e.detail) + "' data-y='" + y + "' data-m='" + m + "' data-prevy='" + prevY + "' data-prevm='" + prevM + "'>" +
+      "<td>" + esc(e.detail) + " <span style='font-size:10px;color:#8a8878;'>🔍</span></td>" +
       "<td style='text-align:right'>" + thb(e.p.income) + "</td>" +
       "<td style='text-align:right'>" + thb(e.c.income) + "</td>" +
       cmpChangeCell_(e.c.income, e.p.income, true) +
