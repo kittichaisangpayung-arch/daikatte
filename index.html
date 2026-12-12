@@ -719,6 +719,8 @@
       <div id="compareMonthLabels" style="font-size:13px; color:#8a8878;"></div>
     </div>
 
+    <div id="compareWatchlist" style="margin-bottom:20px;"></div>
+
     <!-- summary cards -->
     <div class="cards" id="compareSummaryCards" style="margin-bottom:24px;"></div>
 
@@ -1684,6 +1686,55 @@ function renderComparePage_(){
     return { detail: d, c, p, curNet, prevNet, netDiff: curNet - prevNet, incDiff: c.income - p.income };
   }).sort((a, b) => b.netDiff - a.netDiff);
 
+  // ===== กล่อง "จุดที่ควรดูก่อน" =====
+  const watchlistEl = document.getElementById("compareWatchlist");
+  const alerts = [];
+
+  // กำไรตกมากสุด
+  const worstNet = entries.filter(e => e.netDiff < -1000).sort((a,b) => a.netDiff - b.netDiff)[0];
+  if(worstNet) alerts.push({ icon:"🔴", label:"กำไรตกมากสุด", detail: worstNet.detail,
+    msg: thb(worstNet.prevNet) + " → " + thb(worstNet.curNet) + " (" + thb(worstNet.netDiff) + ")" });
+
+  // รายรับตกมากสุด
+  const worstInc = entries.filter(e => e.incDiff < -1000).sort((a,b) => a.incDiff - b.incDiff)[0];
+  if(worstInc) alerts.push({ icon:"🟠", label:"รายรับตกมากสุด", detail: worstInc.detail,
+    msg: thb(worstInc.p.income) + " → " + thb(worstInc.c.income) + " (" + thb(worstInc.incDiff) + ")" });
+
+  // รายจ่ายบวมมากสุด (ที่รายรับไม่ได้เพิ่มตาม — น่าสงสัยที่สุด)
+  const worstExp = entries.filter(e => (e.c.expense - e.p.expense) > 1000 && e.incDiff < (e.c.expense - e.p.expense))
+    .sort((a,b) => (b.c.expense - b.p.expense) - (a.c.expense - a.p.expense))[0];
+  if(worstExp) alerts.push({ icon:"🟡", label:"รายจ่ายบวม (รายรับไม่ตาม)", detail: worstExp.detail,
+    msg: "จ่ายเพิ่ม " + thb(worstExp.c.expense - worstExp.p.expense) + " แต่รายรับ " + (worstExp.incDiff >= 0 ? "+" : "") + thb(worstExp.incDiff) });
+
+  // สินค้าหายไป (เดือนก่อนมี เดือนนี้ไม่มี)
+  const gone = entries.filter(e => e.c.income === 0 && e.c.expense === 0 && (e.p.income > 0 || e.p.expense > 0));
+  gone.forEach(e => alerts.push({ icon:"⚫", label:"หายไปเดือนนี้", detail: e.detail,
+    msg: "เดือนก่อนรายรับ " + thb(e.p.income) }));
+
+  // สินค้าใหม่เดือนนี้
+  const newOnes = entries.filter(e => e.p.income === 0 && e.p.expense === 0 && (e.c.income > 0 || e.c.expense > 0));
+  newOnes.forEach(e => alerts.push({ icon:"🟢", label:"เพิ่งเข้ามาเดือนนี้", detail: e.detail,
+    msg: "รายรับ " + thb(e.c.income) }));
+
+  if(alerts.length === 0){
+    watchlistEl.innerHTML = "<div style='background:var(--green-l);border:1px solid var(--green);border-radius:10px;padding:12px 16px;font-size:13px;color:var(--green);font-weight:600;'>✅ ไม่พบจุดผิดปกติที่ต้องตรวจ — ทุกสินค้าเป็นไปในทิศทางเดียวกัน</div>";
+  } else {
+    watchlistEl.innerHTML =
+      "<div style='background:#fff;border:1px solid var(--rule);border-radius:10px;padding:16px 18px;'>" +
+      "<div style='font-size:13px;font-weight:700;margin-bottom:12px;'>⚠️ จุดที่ควรดูก่อน — คลิกที่ชื่อสินค้าเพื่อดูรายละเอียด</div>" +
+      "<div style='display:flex;flex-direction:column;gap:8px;'>" +
+      alerts.map(a =>
+        "<div style='display:flex;align-items:center;gap:10px;background:var(--paper);border-radius:8px;padding:10px 12px;cursor:pointer;' " +
+        "onclick=\"document.querySelector(\\\"tr[data-detail='" + esc(a.detail).replace(/'/g,"\\'") + "']\\\").click()\">" +
+        "<span style='font-size:18px;line-height:1;'>" + a.icon + "</span>" +
+        "<div><div style='font-size:12px;color:#8a8878;font-weight:600;'>" + a.label + "</div>" +
+        "<div style='font-size:14px;font-weight:700;'>" + esc(a.detail) + "</div>" +
+        "<div style='font-size:12px;color:#6b6a63;'>" + a.msg + "</div></div>" +
+        "</div>"
+      ).join("") +
+      "</div></div>";
+  }
+
   const tbody = document.getElementById("compareTableBody");
   const emptyNote = document.getElementById("compareEmptyNote");
   if(entries.length === 0){
@@ -1691,8 +1742,15 @@ function renderComparePage_(){
     emptyNote.style.display = "block";
   } else {
     emptyNote.style.display = "none";
-    tbody.innerHTML = entries.map(e =>
-      "<tr style='cursor:pointer' data-detail='" + esc(e.detail) + "' data-y='" + y + "' data-m='" + m + "' data-prevy='" + prevY + "' data-prevm='" + prevM + "'>" +
+    tbody.innerHTML = entries.map(e => {
+      // ทาสีแถวตามสถานะกำไร
+      let rowBg = "";
+      if(e.c.income === 0 && e.c.expense === 0) rowBg = "background:#f0f0f0;opacity:.6;"; // หายไป
+      else if(e.p.income === 0 && e.p.expense === 0) rowBg = "background:#E4EBF0;"; // ใหม่
+      else if(e.netDiff < -5000) rowBg = "background:#fdf0ee;"; // กำไรตกหนัก
+      else if(e.netDiff < -1000) rowBg = "background:#fdf5f4;"; // กำไรตกพอสังเกต
+      else if(e.netDiff > 1000) rowBg = "background:#f0f5f1;"; // กำไรขึ้น
+      return "<tr style='cursor:pointer;" + rowBg + "' data-detail='" + esc(e.detail) + "' data-y='" + y + "' data-m='" + m + "' data-prevy='" + prevY + "' data-prevm='" + prevM + "'>" +
       "<td>" + esc(e.detail) + " <span style='font-size:10px;color:#8a8878;'>🔍</span></td>" +
       "<td style='text-align:right'>" + thb(e.p.income) + "</td>" +
       "<td style='text-align:right'>" + thb(e.c.income) + "</td>" +
@@ -1703,8 +1761,8 @@ function renderComparePage_(){
       "<td style='text-align:right'>" + thb(e.prevNet) + "</td>" +
       "<td style='text-align:right'>" + thb(e.curNet) + "</td>" +
       cmpChangeCell_(e.curNet, e.prevNet, true) +
-      "</tr>"
-    ).join("");
+      "</tr>";
+    }).join("");
   }
 
   // กราฟเทียบ 2 เดือน (เรียงตามรายรับเดือนนี้มากไปน้อย)
