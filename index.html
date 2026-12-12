@@ -136,7 +136,11 @@
   .modal-field-label{font-size:11px; color:#8a8878; margin-bottom:2px;}
   .modal-field-value{font-size:14px; font-weight:600;}
 
-  .mom-badge{font-size:11px; font-weight:600; margin-top:4px; display:inline-flex; align-items:center; gap:3px;}
+  .cmp-up{color:var(--green); font-weight:600;}
+  .cmp-down{color:var(--red); font-weight:600;}
+  .cmp-flat{color:#8a8878; font-weight:600;}
+  .cmp-new{color:var(--blue); font-weight:600;}
+
   .mom-badge.up{color:var(--green);}
   .mom-badge.down{color:var(--red);}
   .mom-badge.flat{color:#8a8878;}
@@ -292,6 +296,7 @@
     <button class="page-nav-btn" data-page="monthly" onclick="showPage('monthly')">🗓️ รายงานประจำเดือน</button>
     <button class="page-nav-btn" data-page="tax" onclick="showPage('tax')">🧾 งบการเงิน/ภาษี</button>
     <button class="page-nav-btn" data-page="trends" onclick="showPage('trends')">📉 สินค้า OEM</button>
+    <button class="page-nav-btn" data-page="compare" onclick="showPage('compare')">🔀 เปรียบเทียบสินค้า</button>
   </div>
 
   <div class="error-box" id="errorBox">
@@ -692,6 +697,72 @@
       <div>• เป็นตัวเลขประมาณการจากกำไรทางบัญชีใน Sheet กำไรสุทธิทางภาษีจริงอาจต่างออกไป เช่น ต้องบวกกลับรายจ่ายต้องห้าม (รายจ่ายที่ไม่มีหลักฐาน, ค่ารับรองเกินเกณฑ์) และหักขาดทุนสะสมยกมาได้ไม่เกิน 5 ปี ควรให้ผู้สอบบัญชียืนยันก่อนยื่น</div>
       <div>• คิดเป็นรอบบัญชีตามปีปฏิทิน (ม.ค.–ธ.ค.) และรวมทุกธุรกิจใน Sheet เป็นบริษัทเดียว · ยื่น ภ.ง.ด.51 (ครึ่งปี) ภายใน 2 เดือนหลังครบ 6 เดือนแรก และ ภ.ง.ด.50 (ทั้งปี) ภายใน 150 วันหลังสิ้นรอบบัญชี</div>
     </div>
+  </div>
+
+  <!-- ===================== หน้าเปรียบเทียบ Product Detail รายเดือน ===================== -->
+  <div id="comparePage" style="display:none;">
+
+    <div class="filter-bar">
+      <div class="filter-group">
+        <span class="filter-label">เดือนที่ต้องการดู</span>
+        <input type="month" class="date-input" id="compareMonthInput">
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">ธุรกิจ</span>
+        <div class="tabs" id="cmp_bizTabs">
+          <button class="tab-btn active" data-biz="all">ทั้งหมด</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="compareHeaderRow" style="display:flex; gap:12px; align-items:center; margin-bottom:16px; flex-wrap:wrap;">
+      <div id="compareMonthLabels" style="font-size:13px; color:#8a8878;"></div>
+    </div>
+
+    <!-- summary cards -->
+    <div class="cards" id="compareSummaryCards" style="margin-bottom:24px;"></div>
+
+    <!-- bar chart -->
+    <div class="chart-box" style="margin-bottom:24px;">
+      <div class="chart-title">ยอดขาย (รายรับ) แยกตาม Product Detail — เปรียบเทียบ 2 เดือน</div>
+      <div style="position:relative;height:300px;">
+        <canvas id="compareIncomeChart" role="img" aria-label="กราฟแท่งเปรียบเทียบยอดขายแยกตาม Product Detail"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-box" style="margin-bottom:24px;">
+      <div class="chart-title">รายจ่าย แยกตาม Product Detail — เปรียบเทียบ 2 เดือน</div>
+      <div style="position:relative;height:300px;">
+        <canvas id="compareExpenseChart" role="img" aria-label="กราฟแท่งเปรียบเทียบรายจ่ายแยกตาม Product Detail"></canvas>
+      </div>
+    </div>
+
+    <!-- detail table -->
+    <div class="table-box">
+      <div class="chart-title" style="margin-bottom:12px;">รายละเอียดแยกตาม Product Detail</div>
+      <div style="overflow-x:auto;">
+        <table id="compareTable">
+          <thead>
+            <tr>
+              <th>Product Detail</th>
+              <th style="text-align:right" id="cmpPrevIncLabel">รายรับ (เดือนก่อน)</th>
+              <th style="text-align:right" id="cmpCurIncLabel">รายรับ (เดือนนี้)</th>
+              <th style="text-align:right">เปลี่ยนแปลง (รายรับ)</th>
+              <th style="text-align:right" id="cmpPrevExpLabel">รายจ่าย (เดือนก่อน)</th>
+              <th style="text-align:right" id="cmpCurExpLabel">รายจ่าย (เดือนนี้)</th>
+              <th style="text-align:right">เปลี่ยนแปลง (รายจ่าย)</th>
+              <th style="text-align:right">กำไร (เดือนก่อน)</th>
+              <th style="text-align:right">กำไร (เดือนนี้)</th>
+              <th style="text-align:right">เปลี่ยนแปลง (กำไร)</th>
+            </tr>
+          </thead>
+          <tbody id="compareTableBody"></tbody>
+        </table>
+      </div>
+      <div class="empty-note" id="compareEmptyNote" style="display:none;">ไม่มีข้อมูลในช่วงที่เลือก</div>
+      <div style="font-size:11px; color:#8a8878; margin-top:8px;">▲ สีเขียว = เพิ่มขึ้น &nbsp; ▼ สีแดง = ลดลง &nbsp; (รายจ่าย: ▼ ลดลง = ดี)</div>
+    </div>
+
   </div>
 
   <!-- ===================== หน้าแดชบอร์ด (ข้อมูล/ตัวกรองแยกอิสระจากหน้าตัวกรอง) ===================== -->
@@ -1290,6 +1361,7 @@ function showPage(name){
   document.getElementById("monthlyReportPage").style.display = name === "monthly" ? "block" : "none";
   document.getElementById("taxPage").style.display = name === "tax" ? "block" : "none";
   document.getElementById("trendsPage").style.display = name === "trends" ? "block" : "none";
+  document.getElementById("comparePage").style.display = name === "compare" ? "block" : "none";
   if(name === "trends"){
     const frame = document.getElementById("trendsFrame");
     if(!frame.src) frame.src = TRENDS_URL;
@@ -1298,6 +1370,7 @@ function showPage(name){
   if(name === "analysis") renderAnalysisPage_();
   if(name === "reimburse") { renderReimbursementSummary_(); renderReceivableSummary_(); }
   if(name === "monthly") renderMonthlyReport_();
+  if(name === "compare") renderComparePage_();
   if(name === "tax") renderTaxPage_();
   window.scrollTo(0, 0);
 }
@@ -1422,6 +1495,158 @@ function forecastCardHtml_(label, f){
   input.value = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0");
   input.addEventListener("change", renderMonthlyReport_);
 })();
+
+// ===================== หน้าเปรียบเทียบ Product Detail รายเดือน =====================
+let cmp_activeBiz = "all";
+let compareIncomeChart, compareExpenseChart;
+(function initCompareMonthInput_(){
+  const input = document.getElementById("compareMonthInput");
+  if(!input) return;
+  const now = new Date();
+  input.value = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0");
+  input.addEventListener("change", renderComparePage_);
+  document.getElementById("cmp_bizTabs").addEventListener("click", (e) => {
+    if(e.target.classList.contains("tab-btn")){
+      document.querySelectorAll("#cmp_bizTabs .tab-btn").forEach(b => b.classList.remove("active"));
+      e.target.classList.add("active");
+      cmp_activeBiz = e.target.dataset.biz;
+      renderComparePage_();
+    }
+  });
+})();
+
+function cmpChangeCell_(cur, prev, higherIsBetter){
+  if(cur === 0 && prev === 0) return "<td style='text-align:right' class='cmp-flat'>—</td>";
+  if(prev === 0 && cur !== 0) return "<td style='text-align:right' class='cmp-new'>ใหม่</td>";
+  const diff = cur - prev;
+  const pct = prev !== 0 ? (diff / prev * 100) : null;
+  const good = higherIsBetter ? diff >= 0 : diff <= 0;
+  const arrow = diff > 0 ? "▲" : (diff < 0 ? "▼" : "—");
+  const cls = diff === 0 ? "cmp-flat" : (good ? "cmp-up" : "cmp-down");
+  const diffText = (diff > 0 ? "+" : "") + thb(diff);
+  const pctText = pct === null ? "" : " (" + (pct >= 0 ? "+" : "") + pct.toFixed(1) + "%)";
+  return "<td style='text-align:right' class='" + cls + "'>" + arrow + " " + diffText + pctText + "</td>";
+}
+
+function renderComparePage_(){
+  const val = document.getElementById("compareMonthInput").value;
+  if(!val) return;
+  const [yStr, mStr] = val.split("-");
+  const y = parseInt(yStr, 10), m = parseInt(mStr, 10) - 1;
+
+  const prevDate = new Date(y, m - 1, 1);
+  const prevY = prevDate.getFullYear(), prevM = prevDate.getMonth();
+
+  const bizFilter = (r) => cmp_activeBiz === "all" || r.product === cmp_activeBiz;
+  const curRows = allRows.filter(r => r.date && r.date.getFullYear() === y && r.date.getMonth() === m && bizFilter(r));
+  const prevRows = allRows.filter(r => r.date && r.date.getFullYear() === prevY && r.date.getMonth() === prevM && bizFilter(r));
+
+  const monthLabel = THAI_MONTHS[m] + " " + (y + 543);
+  const prevMonthLabel = THAI_MONTHS[prevM] + " " + (prevY + 543);
+
+  document.getElementById("compareMonthLabels").textContent =
+    "เปรียบเทียบ " + prevMonthLabel + " กับ " + monthLabel + (cmp_activeBiz === "all" ? "" : " · ธุรกิจ: " + cmp_activeBiz);
+  document.getElementById("cmpPrevIncLabel").textContent = "รายรับ (" + prevMonthLabel + ")";
+  document.getElementById("cmpCurIncLabel").textContent = "รายรับ (" + monthLabel + ")";
+  document.getElementById("cmpPrevExpLabel").textContent = "รายจ่าย (" + prevMonthLabel + ")";
+  document.getElementById("cmpCurExpLabel").textContent = "รายจ่าย (" + monthLabel + ")";
+
+  // สรุปยอดรวม 2 เดือน
+  const curStats = calcStats(curRows);
+  const prevStats = calcStats(prevRows);
+  const summaryCell = (label, cur, prev, higherIsBetter) => {
+    const diff = cur - prev;
+    const good = higherIsBetter ? diff >= 0 : diff <= 0;
+    const arrow = diff > 0 ? "▲" : (diff < 0 ? "▼" : "—");
+    const cls = diff === 0 ? "cmp-flat" : (good ? "cmp-up" : "cmp-down");
+    return "<div class='card'><div class='card-label'>" + label + "</div>" +
+      "<div class='card-value'>" + thb(cur) + "</div>" +
+      "<div class='card-sub'>เดือนก่อน " + thb(prev) + " · <span class='" + cls + "'>" + arrow + " " + (diff > 0 ? "+" : "") + thb(diff) + "</span></div></div>";
+  };
+  document.getElementById("compareSummaryCards").innerHTML =
+    summaryCell("<span style='color:var(--green)'>รายรับรวม</span>", curStats.income, prevStats.income, true) +
+    summaryCell("<span style='color:var(--red)'>รายจ่ายรวม</span>", curStats.expense, prevStats.expense, false) +
+    summaryCell("<span style='color:var(--gold)'>กำไรสุทธิ</span>", curStats.net, prevStats.net, true);
+
+  // จัดกลุ่มตาม Product Detail
+  const detailOf = (r) => r.productDetail && r.productDetail !== "-" ? r.productDetail : "(ไม่ระบุ)";
+  const groupByDetail = (rows) => {
+    const map = {};
+    rows.forEach(r => {
+      const d = detailOf(r);
+      if(!map[d]) map[d] = { income: 0, expense: 0 };
+      if(r.type === "รายได้") map[d].income += r.amount; else map[d].expense += r.amount;
+    });
+    return map;
+  };
+  const curByDetail = groupByDetail(curRows);
+  const prevByDetail = groupByDetail(prevRows);
+
+  // รวมชื่อสินค้าทั้ง 2 เดือน เรียงตามผลต่างกำไร (เดือนนี้ − เดือนก่อน) มากไปน้อย
+  const details = [...new Set([...Object.keys(curByDetail), ...Object.keys(prevByDetail)])];
+  const entries = details.map(d => {
+    const c = curByDetail[d] || { income: 0, expense: 0 };
+    const p = prevByDetail[d] || { income: 0, expense: 0 };
+    const curNet = c.income - c.expense, prevNet = p.income - p.expense;
+    return { detail: d, c, p, curNet, prevNet, netDiff: curNet - prevNet, incDiff: c.income - p.income };
+  }).sort((a, b) => b.netDiff - a.netDiff);
+
+  const tbody = document.getElementById("compareTableBody");
+  const emptyNote = document.getElementById("compareEmptyNote");
+  if(entries.length === 0){
+    tbody.innerHTML = "";
+    emptyNote.style.display = "block";
+  } else {
+    emptyNote.style.display = "none";
+    tbody.innerHTML = entries.map(e =>
+      "<tr>" +
+      "<td>" + esc(e.detail) + "</td>" +
+      "<td style='text-align:right'>" + thb(e.p.income) + "</td>" +
+      "<td style='text-align:right'>" + thb(e.c.income) + "</td>" +
+      cmpChangeCell_(e.c.income, e.p.income, true) +
+      "<td style='text-align:right'>" + thb(e.p.expense) + "</td>" +
+      "<td style='text-align:right'>" + thb(e.c.expense) + "</td>" +
+      cmpChangeCell_(e.c.expense, e.p.expense, false) +
+      "<td style='text-align:right'>" + thb(e.prevNet) + "</td>" +
+      "<td style='text-align:right'>" + thb(e.curNet) + "</td>" +
+      cmpChangeCell_(e.curNet, e.prevNet, true) +
+      "</tr>"
+    ).join("");
+  }
+
+  // กราฟเทียบ 2 เดือน (เรียงตามรายรับเดือนนี้มากไปน้อย)
+  const chartEntries = entries.slice().sort((a, b) => b.c.income - a.c.income).slice(0, 12);
+  if(compareIncomeChart) compareIncomeChart.destroy();
+  compareIncomeChart = new Chart(document.getElementById("compareIncomeChart"), {
+    type: "bar",
+    data: {
+      labels: chartEntries.map(e => e.detail),
+      datasets: [
+        { label: prevMonthLabel, data: chartEntries.map(e => e.p.income), backgroundColor: "#C9C5B8", borderRadius: 4 },
+        { label: monthLabel, data: chartEntries.map(e => e.c.income), backgroundColor: "#2D6A4F", borderRadius: 4 }
+      ]
+    },
+    options: { indexAxis: "y", responsive:true, maintainAspectRatio:false,
+      scales:{ x:{ ticks:{ callback:v => (v/1000)+"k" } } },
+      plugins:{ legend:{ position:"top", labels:{boxWidth:10,font:{size:12}} }, tooltip:{ callbacks:{ label: ctx => ctx.dataset.label + ": " + thb(ctx.raw) } } } }
+  });
+
+  const chartExpEntries = entries.slice().sort((a, b) => b.c.expense - a.c.expense).slice(0, 12);
+  if(compareExpenseChart) compareExpenseChart.destroy();
+  compareExpenseChart = new Chart(document.getElementById("compareExpenseChart"), {
+    type: "bar",
+    data: {
+      labels: chartExpEntries.map(e => e.detail),
+      datasets: [
+        { label: prevMonthLabel, data: chartExpEntries.map(e => e.p.expense), backgroundColor: "#C9C5B8", borderRadius: 4 },
+        { label: monthLabel, data: chartExpEntries.map(e => e.c.expense), backgroundColor: "#9A3B2E", borderRadius: 4 }
+      ]
+    },
+    options: { indexAxis: "y", responsive:true, maintainAspectRatio:false,
+      scales:{ x:{ ticks:{ callback:v => (v/1000)+"k" } } },
+      plugins:{ legend:{ position:"top", labels:{boxWidth:10,font:{size:12}} }, tooltip:{ callbacks:{ label: ctx => ctx.dataset.label + ": " + thb(ctx.raw) } } } }
+  });
+}
 
 function rowsForMonth_(y, m){
   return allRows.filter(r => r.date && r.date.getFullYear() === y && r.date.getMonth() === m);
@@ -1844,6 +2069,7 @@ function populateBizTabs_(){
   rebuild("bizTabs", activeBiz);
   rebuild("f_bizTabs", f_activeBiz);
   rebuild("a_bizTabs", a_activeBiz);
+  rebuild("cmp_bizTabs", cmp_activeBiz);
 }
 
 function populateSearchDropdowns_(){
